@@ -1,0 +1,981 @@
+﻿
+========== .\app\routers\auth.py ==========
+from fastapi import APIRouter, Depends, HTTPException
+
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+
+from app.schemas.api import LoginIn
+
+from app.models.entities import User
+
+from app.dependencies import (
+    verify_password,
+    create_access_token,
+    get_current_user
+)
+
+
+router = APIRouter(
+    prefix="/api/auth",
+    tags=["Authentication"]
+)
+
+
+@router.post("/login")
+def login(
+    data: LoginIn,
+    db: Session = Depends(get_db)
+):
+
+    user = db.query(User).filter(
+        User.username == data.username
+    ).first()
+
+    if not user:
+
+        raise HTTPException(
+            status_code=401,
+            detail="Incorrect username or password"
+        )
+
+    if not verify_password(
+        data.password,
+        user.password_hash
+    ):
+
+        raise HTTPException(
+            status_code=401,
+            detail="Incorrect username or password"
+        )
+
+    token = create_access_token(user.username)
+
+    return {
+
+        "access_token": token,
+
+        "token_type": "bearer",
+
+        "username": user.username,
+
+        "role": user.role
+
+    }
+
+
+@router.get("/me")
+def get_profile(
+    user: User = Depends(get_current_user)
+):
+
+    return {
+
+        "username": user.username,
+
+        "role": user.role
+
+    }
+
+========== .\app\routers\citizen.py ==========
+from fastapi import APIRouter, Depends
+
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+
+from app.dependencies import get_current_user
+
+from app.schemas.api import HouseholdIn
+
+from app.services.recommendation import recommend
+
+from app.services.audit import log
+
+
+router = APIRouter(
+    prefix="/api/citizen",
+    tags=["Citizen"]
+)
+
+
+@router.post("/recommendations")
+def get_recommendations(
+    household: HouseholdIn,
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user)
+):
+
+    results = recommend(
+        db,
+        household
+    )
+
+    log(
+        db,
+        user.username,
+        "recommendation_requested",
+        household.household_id
+    )
+
+    return {
+
+        "household_id": household.household_id,
+
+        "recommendations": results,
+
+        "total_recommendations": len(results),
+
+        "notice": (
+            "Decision-support information only. "
+            "Follow official evacuation instructions. "
+            "No route or shelter is certified safe."
+        )
+
+    }
+
+========== .\app\routers\control_room.py ==========
+from fastapi import APIRouter, Depends
+
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+
+from app.dependencies import require_roles
+
+from app.models.entities import (
+    Shelter,
+    Village,
+    Incident,
+    AuditLog
+)
+
+from app.services.provenance import occupancy_state
+
+from app.services.coverage import coverage_summary
+
+from app.services.optimizer import assign_households
+
+from app.services.audit import log
+
+
+router = APIRouter(
+    prefix="/api/control",
+    tags=["Control Room"]
+)
+
+
+@router.get("/overview")
+def overview(
+    db: Session = Depends(get_db),
+    user=Depends(require_roles("control_room"))
+):
+
+    shelters = db.query(Shelter).all()
+
+    reported = sum(
+        s.occupancy is not None
+        and occupancy_state(s) == "reported"
+        for s in shelters
+    )
+
+    unknown = sum(
+        occupancy_state(s) == "unknown"
+        for s in shelters
+    )
+
+    stale = sum(
+        occupancy_state(s) == "stale"
+        for s in shelters
+    )
+
+    full = sum(
+        occupancy_state(s) == "full"
+        for s in shelters
+    )
+
+    return {
+
+        "total_shelters": len(shelters),
+
+        "reported": reported,
+
+        "unknown": unknown,
+
+        "stale": stale,
+
+        "full": full,
+
+        "total_capacity": sum(
+            s.capacity for s in shelters
+        ),
+
+        "reported_occupancy": sum(
+            s.occupancy or 0 for s in shelters
+        ),
+
+        "incidents": db.query(Incident).count(),
+
+        "capacity_violations": 0,
+
+        "dataset": "synthetic_demo"
+
+    }
+
+
+@router.get("/coverage")
+def coverage(
+    db: Session = Depends(get_db),
+    user=Depends(require_roles("control_room"))
+):
+
+    villages = db.query(Village).all()
+
+    shelters = db.query(Shelter).all()
+
+    return coverage_summary(
+        villages,
+        shelters
+    )
+
+
+@router.post("/optimize")
+def optimize(
+    households: list[dict],
+    db: Session = Depends(get_db),
+    user=Depends(require_roles("control_room"))
+):
+
+    shelters = db.query(Shelter).all()
+
+    shelter_data = []
+
+    for shelter in shelters:
+
+        shelter_data.append({
+
+            "id": shelter.id,
+
+            "available": (
+                0 if occupancy_state(shelter) in (
+                    "unknown", "stale"
+                )
+                else max(
+                    0,
+                    shelter.capacity - shelter.occupancy
+                )
+            ),
+
+            "distance_km": 0,
+
+            "road_status": "unknown",
+
+            "wheelchair": shelter.wheelchair,
+
+            "medical": shelter.medical,
+
+            "child_friendly": shelter.child_friendly,
+
+            "livestock": shelter.livestock,
+
+            "family_space": shelter.family_space
+
+        })
+
+    result = assign_households(
+        households,
+        shelter_data
+    )
+
+    log(
+        db,
+        user.username,
+        "assignment_optimization",
+        f"Method={result['method']}"
+    )
+
+    return result
+
+
+@router.get("/audit")
+def get_audit_logs(
+    db: Session = Depends(get_db),
+    user=Depends(require_roles("control_room"))
+):
+
+    entries = db.query(AuditLog).order_by(
+        AuditLog.id.desc()
+    ).limit(100).all()
+
+    return [
+
+        {
+
+            "id": entry.id,
+
+            "actor": entry.actor,
+
+            "action": entry.action,
+
+            "details": entry.details,
+
+            "created_at": entry.created_at.isoformat()
+
+        }
+
+        for entry in entries
+
+    ]
+
+========== .\app\routers\manager.py ==========
+from datetime import datetime, timezone
+
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException
+)
+
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+
+from app.dependencies import require_roles
+
+from app.models.entities import (
+    Shelter,
+    OccupancyReport,
+    CheckIn
+)
+
+from app.schemas.api import OccupancyIn
+
+from app.services.audit import log
+
+from app.services.provenance import (
+    occupancy_state,
+    available_capacity
+)
+
+
+router = APIRouter(
+    prefix="/api/manager",
+    tags=["Shelter Manager"]
+)
+
+
+@router.post("/shelters/{shelter_id}/occupancy")
+def update_occupancy(
+    shelter_id: int,
+    data: OccupancyIn,
+    db: Session = Depends(get_db),
+    user=Depends(require_roles("manager", "control_room"))
+):
+
+    shelter = db.get(Shelter, shelter_id)
+
+    if not shelter:
+
+        raise HTTPException(
+            status_code=404,
+            detail="Shelter not found"
+        )
+
+    if data.occupancy > shelter.capacity:
+
+        raise HTTPException(
+            status_code=409,
+            detail="Occupancy exceeds shelter capacity"
+        )
+
+    shelter.occupancy = data.occupancy
+
+    shelter.occupancy_updated = datetime.now(
+        timezone.utc
+    )
+
+    report = OccupancyReport(
+
+        shelter_id=shelter.id,
+
+        reported_occupancy=data.occupancy,
+
+        reported_by=user.username,
+
+        verification_status="unverified"
+
+    )
+
+    db.add(report)
+
+    db.commit()
+
+    log(
+        db,
+        user.username,
+        "occupancy_updated",
+        f"Shelter={shelter.id}"
+    )
+
+    return {
+
+        "success": True,
+
+        "occupancy": shelter.occupancy,
+
+        "available_capacity": available_capacity(shelter),
+
+        "occupancy_state": occupancy_state(shelter)
+
+    }
+
+
+@router.post("/shelters/{shelter_id}/check-in")
+def simulate_check_in(
+    shelter_id: int,
+    household_id: str,
+    people: int,
+    db: Session = Depends(get_db),
+    user=Depends(require_roles("manager"))
+):
+
+    shelter = db.get(Shelter, shelter_id)
+
+    if not shelter:
+
+        raise HTTPException(
+            status_code=404,
+            detail="Shelter not found"
+        )
+
+    if people <= 0:
+
+        raise HTTPException(
+            status_code=422,
+            detail="People must be greater than zero"
+        )
+
+    if occupancy_state(shelter) in ("unknown", "stale"):
+
+        raise HTTPException(
+            status_code=409,
+            detail="Fresh occupancy report required"
+        )
+
+    if shelter.status != "open":
+
+        raise HTTPException(
+            status_code=409,
+            detail="Shelter is not open"
+        )
+
+    if available_capacity(shelter) < people:
+
+        raise HTTPException(
+            status_code=409,
+            detail="Insufficient available capacity"
+        )
+
+    shelter.occupancy += people
+
+    shelter.occupancy_updated = datetime.now(
+        timezone.utc
+    )
+
+    checkin = CheckIn(
+
+        shelter_id=shelter.id,
+
+        household_id=household_id,
+
+        people=people,
+
+        action="check_in"
+
+    )
+
+    db.add(checkin)
+
+    db.commit()
+
+    log(
+        db,
+        user.username,
+        "simulated_check_in",
+        f"Shelter={shelter.id}; people={people}"
+    )
+
+    return {
+
+        "success": True,
+
+        "simulated": True,
+
+        "new_occupancy": shelter.occupancy,
+
+        "remaining_capacity": available_capacity(shelter)
+
+    }
+
+========== .\app\routers\scenarios.py ==========
+from fastapi import APIRouter, Depends
+
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+
+from app.dependencies import require_roles
+
+from app.schemas.api import ScenarioIn
+
+from app.models.entities import Shelter, ScenarioRun
+
+from app.services.simulator import cyclone_scenario
+
+from app.services.audit import log
+
+import json
+
+
+router = APIRouter(
+    prefix="/api/scenarios",
+    tags=["Scenario Simulation"]
+)
+
+
+@router.post("/cyclone")
+def run_cyclone(
+    data: ScenarioIn,
+    db: Session = Depends(get_db),
+    user=Depends(require_roles("control_room"))
+):
+
+    shelters = db.query(Shelter).all()
+
+    result = cyclone_scenario(
+        shelters,
+        close_ids=data.closed_shelter_ids
+    )
+
+    scenario = ScenarioRun(
+
+        scenario_name="SIMULATED_CYCLONE",
+
+        parameters=json.dumps(
+            data.model_dump()
+        ),
+
+        results=json.dumps(result)
+
+    )
+
+    db.add(scenario)
+
+    db.commit()
+
+    log(
+        db,
+        user.username,
+        "cyclone_scenario_run",
+        f"Scenario={scenario.id}"
+    )
+
+    result["scenario_id"] = scenario.id
+
+    return result
+
+========== .\app\routers\shelters.py ==========
+from fastapi import APIRouter, Depends
+
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+
+from app.dependencies import get_current_user
+
+from app.models.entities import Shelter
+
+from app.services.provenance import (
+    occupancy_state,
+    available_capacity,
+    confidence_label,
+    overcrowding_status
+)
+
+
+router = APIRouter(
+    prefix="/api/shelters",
+    tags=["Shelters"]
+)
+
+
+def shelter_data(shelter):
+
+    return {
+
+        "id": shelter.id,
+
+        "name": shelter.name,
+
+        "village": shelter.village,
+
+        "latitude": shelter.lat,
+
+        "longitude": shelter.lon,
+
+        "capacity": shelter.capacity,
+
+        "occupancy": shelter.occupancy,
+
+        "available_capacity": available_capacity(shelter),
+
+        "occupancy_state": occupancy_state(shelter),
+
+        "overcrowding": overcrowding_status(shelter),
+
+        "confidence_label": confidence_label(shelter),
+
+        "status": shelter.status,
+
+        "facilities": {
+
+            "wheelchair": shelter.wheelchair,
+
+            "accessible_toilet": shelter.accessible_toilet,
+
+            "medical": shelter.medical,
+
+            "child_friendly": shelter.child_friendly,
+
+            "livestock": shelter.livestock,
+
+            "family_space": shelter.family_space
+
+        },
+
+        "provenance": {
+
+            "source_type": shelter.source_type,
+
+            "source_name": shelter.source_name,
+
+            "confidence": shelter.confidence,
+
+            "verification_status": shelter.verification_status
+
+        }
+
+    }
+
+
+@router.get("/")
+def get_shelters(
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user)
+):
+
+    shelters = db.query(Shelter).all()
+
+    return [
+        shelter_data(shelter)
+        for shelter in shelters
+    ]
+
+
+@router.get("/{shelter_id}")
+def get_shelter(
+    shelter_id: int,
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user)
+):
+
+    shelter = db.get(Shelter, shelter_id)
+
+    if not shelter:
+
+        from fastapi import HTTPException
+
+        raise HTTPException(
+            status_code=404,
+            detail="Shelter not found"
+        )
+
+    return shelter_data(shelter)
+
+========== .\tests\test_occupancy.py ==========
+from datetime import datetime, timezone, timedelta
+
+from types import SimpleNamespace
+
+from app.services.provenance import (
+    occupancy_state,
+    available_capacity
+)
+
+
+def make_shelter(
+    occupancy=100,
+    capacity=500,
+    updated=None
+):
+
+    return SimpleNamespace(
+
+        occupancy=occupancy,
+
+        capacity=capacity,
+
+        occupancy_updated=updated,
+
+        status="open"
+
+    )
+
+
+def test_unknown_occupancy():
+
+    shelter = make_shelter(
+        occupancy=None
+    )
+
+    assert occupancy_state(shelter) == "unknown"
+
+    assert available_capacity(shelter) == 0
+
+
+def test_stale_occupancy():
+
+    old_date = datetime.now(
+        timezone.utc
+    ) - timedelta(days=2)
+
+    shelter = make_shelter(
+        occupancy=100,
+        updated=old_date
+    )
+
+    assert occupancy_state(shelter) == "stale"
+
+    assert available_capacity(shelter) == 0
+
+
+def test_full_shelter():
+
+    shelter = make_shelter(
+        occupancy=500,
+        updated=datetime.now(timezone.utc)
+    )
+
+    assert occupancy_state(shelter) == "full"
+
+    assert available_capacity(shelter) == 0
+
+
+def test_available_capacity():
+
+    shelter = make_shelter(
+        occupancy=100,
+        capacity=500,
+        updated=datetime.now(timezone.utc)
+    )
+
+    assert available_capacity(shelter) == 400
+
+========== .\tests\test_optimizer.py ==========
+from app.services.optimizer import assign_households
+
+
+def test_household_assignment():
+
+    households = [
+
+        {
+            "household_id": "HH-1",
+            "people": 4
+        }
+
+    ]
+
+    shelters = [
+
+        {
+            "id": 1,
+            "available": 10,
+            "distance_km": 2,
+            "road_status": "verified_safe"
+        }
+
+    ]
+
+    result = assign_households(
+        households,
+        shelters
+    )
+
+    assert result["assigned_people"] == 4
+
+    assert result["unmet_people"] == 0
+
+    assert result["capacity_violations"] == 0
+
+
+def test_capacity_constraint():
+
+    households = [
+
+        {
+            "household_id": "HH-1",
+            "people": 10
+        }
+
+    ]
+
+    shelters = [
+
+        {
+            "id": 1,
+            "available": 5,
+            "distance_km": 1,
+            "road_status": "verified_safe"
+        }
+
+    ]
+
+    result = assign_households(
+        households,
+        shelters
+    )
+
+    assert result["assigned_people"] == 0
+
+    assert result["unmet_people"] == 10
+
+
+def test_unknown_road_not_used():
+
+    households = [
+
+        {
+            "household_id": "HH-2",
+            "people": 3
+        }
+
+    ]
+
+    shelters = [
+
+        {
+            "id": 1,
+            "available": 20,
+            "distance_km": 1,
+            "road_status": "unknown"
+        }
+
+    ]
+
+    result = assign_households(
+        households,
+        shelters
+    )
+
+    assert result["assigned_people"] == 0
+
+    assert result["unmet_people"] == 3
+
+========== .\tests\test_recommendation.py ==========
+from app.services.recommendation import recommend
+
+from app.schemas.api import HouseholdIn
+
+
+def test_recommendation_returns_list(
+    client,
+    citizen_token
+):
+
+    household = {
+
+        "household_id": "TEST-HH",
+
+        "village": "Nandigram",
+
+        "people": 3,
+
+        "children": 1,
+
+        "elderly": 0
+
+    }
+
+    response = client.post(
+        "/api/citizen/recommendations",
+
+        headers={
+            "Authorization": f"Bearer {citizen_token}"
+        },
+
+        json=household
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert "recommendations" in data
+
+    assert len(data["recommendations"]) <= 3
+
+
+def test_zero_household_rejected():
+
+    try:
+
+        HouseholdIn(
+            household_id="HH",
+            village="Nandigram",
+            people=0
+        )
+
+        assert False, "Validation should fail"
+
+    except Exception:
+
+        assert True
+
+========== .\tests\test_coverage.py ==========
+from app.services.coverage import coverage_summary
+
+
+def test_empty_village_list():
+
+    result = coverage_summary(
+        [],
+        []
+    )
+
+    assert result["total_population"] == 0
+
+    assert result["potential_coverage_percent"] == 0
+
+
+def test_no_shelter():
+
+    class Village:
+
+        name = "Demo Village"
+
+        block = "Demo Block"
+
+        population = 1000
+
+        lat = 21.7
+
+        lon = 87.7
+
+    result = coverage_summary(
+        [Village()],
+        []
+    )
+
+    assert result["villages"][0]["coverage_status"] == "coverage_gap"

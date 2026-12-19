@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="bn">
+
+<head>
+
+    <meta charset="UTF-8">
+
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Control Room | ShelterMatch AI</title>
+
+    <link rel="stylesheet" href="/static/css/style.css">
+
+</head>
+
+<body>
+
+    <header class="navbar">
+
+        <a href="/" class="brand">
+            ShelterMatch <span>AI</span>
+        </a>
+
+        <div class="nav-actions">
+
+            <span>Control Room</span>
+
+            <button class="btn btn-small btn-secondary" onclick="logout()">
+                Logout
+            </button>
+
+        </div>
+
+    </header>
+
+
+    <main class="dashboard">
+
+        <section class="page-heading">
+
+            <div>
+
+                <div class="eyebrow">
+                    DISASTER MONITORING CENTRE
+                </div>
+
+                <h1>Control Room Dashboard</h1>
+
+                <p>
+                    Shelter occupancy, coverage and scenario monitoring.
+                </p>
+
+            </div>
+
+            <span class="status-pill">
+                SYNTHETIC DATA
+            </span>
+
+        </section>
+
+
+        <section class="stats-grid" id="overviewStats">
+
+            <div class="stat-card">
+                <span>Total Shelters</span>
+                <strong id="totalShelters">--</strong>
+            </div>
+
+            <div class="stat-card">
+                <span>Total Capacity</span>
+                <strong id="totalCapacity">--</strong>
+            </div>
+
+            <div class="stat-card">
+                <span>Unknown Occupancy</span>
+                <strong id="unknownShelters">--</strong>
+            </div>
+
+            <div class="stat-card">
+                <span>Incidents</span>
+                <strong id="totalIncidents">--</strong>
+            </div>
+
+        </section>
+
+
+        <section class="panel">
+
+            <h2>Occupancy Overview</h2>
+
+            <canvas id="occupancyChart"></canvas>
+
+        </section>
+
+
+        <section class="panel">
+
+            <h2>Shelter Coverage Gap Analysis</h2>
+
+            <button
+                class="btn btn-primary"
+                onclick="loadCoverage()"
+            >
+                Analyse Coverage
+            </button>
+
+            <div id="coverageResults"></div>
+
+        </section>
+
+
+        <section class="panel">
+
+            <h2>Global Household Assignment</h2>
+
+            <p>
+                Test household allocation with synthetic data.
+            </p>
+
+            <button
+                class="btn btn-primary"
+                onclick="runOptimization()"
+            >
+                Run Assignment
+            </button>
+
+            <div id="optimizationResults"></div>
+
+        </section>
+
+
+        <section class="panel">
+
+            <h2>Cyclone Scenario Simulator</h2>
+
+            <p>
+                Simulate shelter closures and capacity changes.
+            </p>
+
+            <label>Closed Shelter IDs (comma-separated)</label>
+
+            <input
+                id="closedShelters"
+                placeholder="Example: 2,4"
+            >
+
+            <button
+                class="btn btn-primary"
+                onclick="runScenario()"
+            >
+                Run Simulation
+            </button>
+
+            <div id="scenarioResults"></div>
+
+        </section>
+
+
+        <section class="panel">
+
+            <h2>Audit History</h2>
+
+            <button
+                class="btn btn-secondary"
+                onclick="loadAudit()"
+            >
+                Load Audit Logs
+            </button>
+
+            <div id="auditResults"></div>
+
+        </section>
+
+    </main>
+
+
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <script src="/static/js/api.js"></script>
+
+    <script src="/static/js/control-room.js"></script>
+
+</body>
+
+</html>

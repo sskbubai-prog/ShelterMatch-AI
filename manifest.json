@@ -1,0 +1,12 @@
+{
+  "name": "ShelterMatch AI",
+  "short_name": "ShelterMatch",
+  "description": "Multilingual disaster shelter decision-support prototype",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f3f7fb",
+  "theme_color": "#102a43",
+  "orientation": "portrait",
+  "lang": "bn"
+}

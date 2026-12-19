@@ -1,0 +1,804 @@
+﻿
+========== .\frontend\citizen.html ==========
+<!DOCTYPE html>
+<html lang="bn">
+
+<head>
+
+    <meta charset="UTF-8">
+
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Citizen Portal | ShelterMatch AI</title>
+
+    <link rel="stylesheet" href="/static/css/style.css">
+
+    <link
+        rel="stylesheet"
+        href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    >
+
+</head>
+
+<body>
+
+    <header class="navbar">
+
+        <a href="/" class="brand">
+            ShelterMatch <span>AI</span>
+        </a>
+
+        <div class="nav-actions">
+
+            <span id="userRole">Citizen Portal</span>
+
+            <button class="btn btn-small btn-secondary" onclick="logout()">
+                Logout
+            </button>
+
+        </div>
+
+    </header>
+
+
+    <main class="dashboard">
+
+        <section class="page-heading">
+
+            <div>
+
+                <div class="eyebrow">CITIZEN DASHBOARD</div>
+
+                <h1>Find Suitable Shelters</h1>
+
+                <p>
+                    à¦†à¦ªà¦¨à¦¾à¦° à¦ªà¦°à¦¿à¦¬à¦¾à¦°à§‡à¦° à¦ªà§à¦°à§Ÿà§‹à¦œà¦¨ à¦…à¦¨à§à¦¯à¦¾à§Ÿà§€ shelter recommendation à¦–à§à¦à¦œà§à¦¨à¥¤
+                </p>
+
+            </div>
+
+            <span class="status-pill">
+                DEMO MODE
+            </span>
+
+        </section>
+
+
+        <section class="panel">
+
+            <h2>Household Information</h2>
+
+            <form id="recommendationForm">
+
+                <div class="form-grid">
+
+                    <div>
+                        <label>Household ID</label>
+
+                        <input
+                            id="householdId"
+                            value="DEMO-HH-001"
+                            required
+                        >
+                    </div>
+
+                    <div>
+                        <label>Village</label>
+
+                        <select id="village">
+
+                            <option value="Nandigram">Nandigram</option>
+
+                            <option value="Contai">Contai</option>
+
+                            <option value="Khejuri">Khejuri</option>
+
+                            <option value="Ramnagar">Ramnagar</option>
+
+                        </select>
+                    </div>
+
+                    <div>
+                        <label>Total Household Members</label>
+
+                        <input
+                            type="number"
+                            id="people"
+                            min="1"
+                            max="30"
+                            value="4"
+                            required
+                        >
+                    </div>
+
+                    <div>
+                        <label>Children</label>
+
+                        <input
+                            type="number"
+                            id="children"
+                            min="0"
+                            value="1"
+                        >
+                    </div>
+
+                    <div>
+                        <label>Elderly Members</label>
+
+                        <input
+                            type="number"
+                            id="elderly"
+                            min="0"
+                            value="0"
+                        >
+                    </div>
+
+                </div>
+
+
+                <h3>Accessibility and Special Needs</h3>
+
+                <div class="checkbox-grid">
+
+                    <label>
+                        <input type="checkbox" id="wheelchair">
+                        Wheelchair Access
+                    </label>
+
+                    <label>
+                        <input type="checkbox" id="medical">
+                        Medical Support
+                    </label>
+
+                    <label>
+                        <input type="checkbox" id="childFriendly">
+                        Child-Friendly Facility
+                    </label>
+
+                    <label>
+                        <input type="checkbox" id="livestock">
+                        Livestock Accommodation
+                    </label>
+
+                    <label>
+                        <input type="checkbox" id="familySpace">
+                        Family Privacy Space
+                    </label>
+
+                </div>
+
+
+                <button
+                    class="btn btn-primary"
+                    type="submit"
+                >
+                    Find Top 3 Shelters
+                </button>
+
+            </form>
+
+            <p id="recommendationMessage" class="message"></p>
+
+        </section>
+
+
+        <section class="panel">
+
+            <h2>Recommended Shelters</h2>
+
+            <div id="recommendationResults">
+
+                <p class="empty-state">
+                    Submit your household information to see recommendations.
+                </p>
+
+            </div>
+
+        </section>
+
+
+        <section class="panel">
+
+            <h2>Shelter Location Map</h2>
+
+            <p class="warning-text">
+                Map markers represent synthetic demo coordinates.
+                They do not establish route safety.
+            </p>
+
+            <div id="shelterMap"></div>
+
+        </section>
+
+    </main>
+
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <script src="/static/js/api.js"></script>
+
+    <script src="/static/js/map.js"></script>
+
+    <script src="/static/js/citizen.js"></script>
+
+</body>
+
+</html>
+
+========== .\frontend\js\app.js ==========
+document.addEventListener(
+    "DOMContentLoaded",
+    () => {
+
+        registerServiceWorker();
+
+        setupLogin();
+
+        protectDashboard();
+
+    }
+);
+
+
+async function registerServiceWorker() {
+
+    if ("serviceWorker" in navigator) {
+
+        try {
+
+            await navigator.serviceWorker.register(
+                "/sw.js"
+            );
+
+            console.log(
+                "ShelterMatch offline shell registered"
+            );
+
+        } catch (error) {
+
+            console.error(
+                "Service worker registration failed:",
+                error
+            );
+
+        }
+
+    }
+
+}
+
+
+function setupLogin() {
+
+    const form = document.getElementById(
+        "loginForm"
+    );
+
+    if (!form) return;
+
+    form.addEventListener(
+        "submit",
+        async function(event) {
+
+            event.preventDefault();
+
+            const username = document.getElementById(
+                "username"
+            ).value.trim();
+
+            const password = document.getElementById(
+                "password"
+            ).value;
+
+            const message = document.getElementById(
+                "loginMessage"
+            );
+
+            message.textContent = "Logging in...";
+
+            try {
+
+                const result = await loginUser(
+                    username,
+                    password
+                );
+
+                message.textContent = "Login successful.";
+
+                if (result.role === "citizen") {
+
+                    location.href = "/citizen.html";
+
+                }
+
+                else if (result.role === "manager") {
+
+                    location.href = "/manager.html";
+
+                }
+
+                else if (result.role === "control_room") {
+
+                    location.href = "/control-room.html";
+
+                }
+
+                else {
+
+                    clearSession();
+
+                    throw new Error("Unknown user role");
+
+                }
+
+            } catch (error) {
+
+                message.textContent = error.message;
+
+            }
+
+        }
+    );
+
+}
+
+
+async function protectDashboard() {
+
+    const path = location.pathname;
+
+    const pages = {
+
+        "/citizen.html": "citizen",
+
+        "/manager.html": "manager",
+
+        "/control-room.html": "control_room"
+
+    };
+
+    const requiredRole = pages[path];
+
+    if (!requiredRole) return;
+
+    if (!getToken()) {
+
+        location.href = "/login.html";
+
+        return;
+
+    }
+
+    try {
+
+        const user = await getCurrentUser();
+
+        if (user.role !== requiredRole) {
+
+            clearSession();
+
+            location.href = "/login.html";
+
+        }
+
+    } catch {
+
+        clearSession();
+
+        location.href = "/login.html";
+
+    }
+
+}
+
+
+function logout() {
+
+    clearSession();
+
+    location.href = "/login.html";
+
+}
+
+
+window.logout = logout;
+
+========== .\frontend\js\citizen.js ==========
+document.addEventListener(
+    "DOMContentLoaded",
+    async () => {
+
+        await loadShelterMap();
+
+        const form = document.getElementById(
+            "recommendationForm"
+        );
+
+        if (!form) return;
+
+        form.addEventListener(
+            "submit",
+            submitRecommendation
+        );
+
+    }
+);
+
+
+async function submitRecommendation(event) {
+
+    event.preventDefault();
+
+    const message = document.getElementById(
+        "recommendationMessage"
+    );
+
+    const resultsContainer = document.getElementById(
+        "recommendationResults"
+    );
+
+    const people = Number(
+        document.getElementById("people").value
+    );
+
+    const children = Number(
+        document.getElementById("children").value
+    );
+
+    const elderly = Number(
+        document.getElementById("elderly").value
+    );
+
+    if (
+        people < 1 ||
+        people > 30 ||
+        children < 0 ||
+        elderly < 0 ||
+        children + elderly > people
+    ) {
+
+        message.textContent =
+            "Please check household member counts.";
+
+        return;
+
+    }
+
+    const household = {
+
+        household_id: document.getElementById(
+            "householdId"
+        ).value,
+
+        village: document.getElementById(
+            "village"
+        ).value,
+
+        people,
+
+        children,
+
+        elderly,
+
+        wheelchair: document.getElementById(
+            "wheelchair"
+        ).checked,
+
+        medical: document.getElementById(
+            "medical"
+        ).checked,
+
+        child_friendly: document.getElementById(
+            "childFriendly"
+        ).checked,
+
+        livestock: document.getElementById(
+            "livestock"
+        ).checked,
+
+        family_space: document.getElementById(
+            "familySpace"
+        ).checked
+
+    };
+
+    message.textContent = "Finding suitable shelters...";
+
+    resultsContainer.innerHTML = "";
+
+    try {
+
+        const data = await apiRequest(
+            "/citizen/recommendations",
+            {
+
+                method: "POST",
+
+                body: JSON.stringify(household)
+
+            }
+        );
+
+        displayRecommendations(
+            data.recommendations
+        );
+
+        message.textContent =
+            `${data.total_recommendations} recommendations found.`;
+
+    } catch (error) {
+
+        message.textContent = error.message;
+
+    }
+
+}
+
+
+function displayRecommendations(results) {
+
+    const container = document.getElementById(
+        "recommendationResults"
+    );
+
+    container.innerHTML = "";
+
+    if (!results.length) {
+
+        container.innerHTML = `
+
+            <p class="warning-box">
+
+                No currently eligible shelter could be recommended.
+
+                Unknown, stale, full, closed or incompatible
+                shelter records are excluded.
+
+                Follow official evacuation guidance.
+
+            </p>
+
+        `;
+
+        return;
+
+    }
+
+    results.forEach((item, index) => {
+
+        const card = document.createElement("article");
+
+        card.className = "shelter-card";
+
+        const warnings = item.warnings.length
+            ? item.warnings.join(", ")
+            : "No additional warning";
+
+        card.innerHTML = `
+
+            <h3>
+                #${index + 1} ${escapeHTML(item.shelter_name)}
+            </h3>
+
+            <p>
+                Village: ${escapeHTML(item.village)}
+            </p>
+
+            <p>
+                Recommendation score:
+                <span class="score">${item.score}/100</span>
+            </p>
+
+            <p>
+                Distance: ${item.distance_km} km
+            </p>
+
+            <p>
+                Reported available capacity:
+                ${item.available_capacity}
+            </p>
+
+            <p>
+                Reasons: ${escapeHTML(item.reasons.join(", "))}
+            </p>
+
+            <div class="warning-box">
+                Warnings: ${escapeHTML(warnings)}
+            </div>
+
+            <p>
+                Road status: ${escapeHTML(item.route.road_status)}
+            </p>
+
+            <p>
+                Verification:
+                ${escapeHTML(item.verification_status)}
+            </p>
+
+        `;
+
+        container.appendChild(card);
+
+    });
+
+}
+
+========== .\frontend\js\api.js ==========
+const API_BASE = "/api";
+
+
+function getToken() {
+
+    return localStorage.getItem("sheltermatch_token");
+
+}
+
+
+async function apiRequest(
+    endpoint,
+    options = {}
+) {
+
+    const headers = {
+
+        "Content-Type": "application/json",
+
+        ...(options.headers || {})
+
+    };
+
+    const token = getToken();
+
+    if (token) {
+
+        headers["Authorization"] = `Bearer ${token}`;
+
+    }
+
+    const response = await fetch(
+        API_BASE + endpoint,
+        {
+            ...options,
+            headers
+        }
+    );
+
+    let data;
+
+    try {
+
+        data = await response.json();
+
+    } catch {
+
+        data = {};
+
+    }
+
+    if (!response.ok) {
+
+        throw new Error(
+            data.detail || "API request failed"
+        );
+
+    }
+
+    return data;
+
+}
+
+
+async function loginUser(username, password) {
+
+    const result = await apiRequest(
+        "/auth/login",
+        {
+            method: "POST",
+
+            body: JSON.stringify({
+                username,
+                password
+            })
+        }
+    );
+
+    localStorage.setItem(
+        "sheltermatch_token",
+        result.access_token
+    );
+
+    localStorage.setItem(
+        "sheltermatch_role",
+        result.role
+    );
+
+    localStorage.setItem(
+        "sheltermatch_username",
+        result.username
+    );
+
+    return result;
+
+}
+
+
+async function getCurrentUser() {
+
+    return await apiRequest("/auth/me");
+
+}
+
+
+async function getShelters() {
+
+    return await apiRequest("/shelters/");
+
+}
+
+
+function clearSession() {
+
+    localStorage.removeItem("sheltermatch_token");
+
+    localStorage.removeItem("sheltermatch_role");
+
+    localStorage.removeItem("sheltermatch_username");
+
+}
+
+========== .\app\routers\citizen.py ==========
+from fastapi import APIRouter, Depends
+
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+
+from app.dependencies import get_current_user
+
+from app.schemas.api import HouseholdIn
+
+from app.services.recommendation import recommend
+
+from app.services.audit import log
+
+
+router = APIRouter(
+    prefix="/api/citizen",
+    tags=["Citizen"]
+)
+
+
+@router.post("/recommendations")
+def get_recommendations(
+    household: HouseholdIn,
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user)
+):
+
+    results = recommend(
+        db,
+        household
+    )
+
+    log(
+        db,
+        user.username,
+        "recommendation_requested",
+        household.household_id
+    )
+
+    return {
+
+        "household_id": household.household_id,
+
+        "recommendations": results,
+
+        "total_recommendations": len(results),
+
+        "notice": (
+            "Decision-support information only. "
+            "Follow official evacuation instructions. "
+            "No route or shelter is certified safe."
+        )
+
+    }

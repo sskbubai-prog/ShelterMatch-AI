@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="bn">
+
+<head>
+
+    <meta charset="UTF-8">
+
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Citizen Portal | ShelterMatch AI</title>
+
+    <link rel="stylesheet" href="/static/css/style.css">
+
+    <link
+        rel="stylesheet"
+        href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    >
+
+</head>
+
+<body>
+
+    <header class="navbar">
+
+        <a href="/" class="brand">
+            ShelterMatch <span>AI</span>
+        </a>
+
+        <div class="nav-actions">
+
+            <span id="userRole">Citizen Portal</span>
+
+            <button class="btn btn-small btn-secondary" onclick="logout()">
+                Logout
+            </button>
+
+        </div>
+
+    </header>
+
+
+    <main class="dashboard">
+
+        <section class="page-heading">
+
+            <div>
+
+                <div class="eyebrow">CITIZEN DASHBOARD</div>
+
+                <h1>Find Suitable Shelters</h1>
+
+                <p>
+                    আপনার পরিবারের প্রয়োজন অনুযায়ী shelter recommendation খুঁজুন।
+                </p>
+
+            </div>
+
+            <span class="status-pill">
+                DEMO MODE
+            </span>
+
+        </section>
+
+
+        <section class="panel">
+
+            <h2>Household Information</h2>
+
+            <form id="recommendationForm">
+
+                <div class="form-grid">
+
+                    <div>
+                        <label>Household ID</label>
+
+                        <input
+                            id="householdId"
+                            value="DEMO-HH-001"
+                            required
+                        >
+                    </div>
+
+                    <div>
+                        <label>Village</label>
+
+                        <select id="village">
+
+                            <option value="Nandigram">Nandigram</option>
+
+                            <option value="Contai">Contai</option>
+
+                            <option value="Khejuri">Khejuri</option>
+
+                            <option value="Ramnagar">Ramnagar</option>
+
+                        </select>
+                    </div>
+
+                    <div>
+                        <label>Total Household Members</label>
+
+                        <input
+                            type="number"
+                            id="people"
+                            min="1"
+                            max="30"
+                            value="4"
+                            required
+                        >
+                    </div>
+
+                    <div>
+                        <label>Children</label>
+
+                        <input
+                            type="number"
+                            id="children"
+                            min="0"
+                            value="1"
+                        >
+                    </div>
+
+                    <div>
+                        <label>Elderly Members</label>
+
+                        <input
+                            type="number"
+                            id="elderly"
+                            min="0"
+                            value="0"
+                        >
+                    </div>
+
+                </div>
+
+
+                <h3>Accessibility and Special Needs</h3>
+
+                <div class="checkbox-grid">
+
+                    <label>
+                        <input type="checkbox" id="wheelchair">
+                        Wheelchair Access
+                    </label>
+
+                    <label>
+                        <input type="checkbox" id="medical">
+                        Medical Support
+                    </label>
+
+                    <label>
+                        <input type="checkbox" id="childFriendly">
+                        Child-Friendly Facility
+                    </label>
+
+                    <label>
+                        <input type="checkbox" id="livestock">
+                        Livestock Accommodation
+                    </label>
+
+                    <label>
+                        <input type="checkbox" id="familySpace">
+                        Family Privacy Space
+                    </label>
+
+                </div>
+
+
+                <button
+                    class="btn btn-primary"
+                    type="submit"
+                >
+                    Find Top 3 Shelters
+                </button>
+
+            </form>
+
+            <p id="recommendationMessage" class="message"></p>
+
+        </section>
+
+
+        <section class="panel">
+
+            <h2>Recommended Shelters</h2>
+
+            <div id="recommendationResults">
+
+                <p class="empty-state">
+                    Submit your household information to see recommendations.
+                </p>
+
+            </div>
+
+        </section>
+
+
+        <section class="panel">
+
+            <h2>Shelter Location Map</h2>
+
+            <p class="warning-text">
+                Map markers represent synthetic demo coordinates.
+                They do not establish route safety.
+            </p>
+
+            <div id="shelterMap"></div>
+
+        </section>
+
+    </main>
+
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <script src="/static/js/api.js"></script>
+
+    <script src="/static/js/map.js"></script>
+
+    <script src="/static/js/citizen.js"></script>
+
+</body>
+
+</html>
